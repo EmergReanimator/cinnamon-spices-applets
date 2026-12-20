@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-09 07:38+0100\n"
+"POT-Creation-Date: 2026-11-13 16:06+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,103 +17,170 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: applet.js:67
+#: applet.js:78
 msgid "Connected"
 msgstr ""
 
-#: applet.js:68
+#: applet.js:79
 msgid "Disconnected"
 msgstr ""
 
-#: applet.js:69
+#: applet.js:80
 msgid "Connecting…"
 msgstr ""
 
-#: applet.js:70
+#: applet.js:81
 msgid "Not authenticated"
 msgstr ""
 
-#: applet.js:71
+#: applet.js:82
 msgid "Connected (office network, no VPN tunnel)"
 msgstr ""
 
-#: applet.js:72
+#: applet.js:83 applet.js:487
 msgid "Unknown"
 msgstr ""
 
-#: applet.js:90 applet.js:251 applet.js:440 applet.js:449 applet.js:479
+#: applet.js:101 applet.js:279 applet.js:448 applet.js:461 applet.js:479
+#: applet.js:487 applet.js:511 applet.js:550 applet.js:554 applet.js:565
+#: applet.js:568 applet.js:572 applet.js:639 applet.js:648 applet.js:678
 msgid "Cato SDP"
 msgstr ""
 
-#: applet.js:117
+#: applet.js:135
 msgid "Status: Unknown"
 msgstr ""
 
-#: applet.js:120
+#: applet.js:138
 msgid "Statistics"
 msgstr ""
 
-#: applet.js:154
+#: applet.js:176
 msgid "Connect"
 msgstr ""
 
-#: applet.js:158
+#: applet.js:180
 msgid "Disconnect"
 msgstr ""
 
-#: applet.js:165
+#: applet.js:187
 msgid "Copy Debug Info"
 msgstr ""
 
-#: applet.js:251
+#: applet.js:279
 msgid "Debug info copied to clipboard."
 msgstr ""
 
-#: applet.js:438
+#: applet.js:444
+#, javascript-format
+msgid "Update to version %s"
+msgstr ""
+
+#: applet.js:448
+#, javascript-format
+msgid ""
+"A new Cato client version is available: %s. Use the applet menu to install "
+"it."
+msgstr ""
+
+#: applet.js:461
+msgid "Updating the Cato client…"
+msgstr ""
+
+#: applet.js:479
+#, javascript-format
+msgid "The Cato client was updated to version %s."
+msgstr ""
+
+#: applet.js:487
+#, javascript-format
+msgid "The Cato client update failed: the installed version is still %s."
+msgstr ""
+
+#: applet.js:511
+msgid ""
+"No supported package manager was found; please update the Cato client "
+"manually."
+msgstr ""
+
+#: applet.js:517
+#, javascript-format
+msgid ""
+"\"cato-sdp update\" failed.\n"
+"\n"
+"Do you want to download the Cato client package (.%s) from\n"
+"%s\n"
+"and install it instead? You will be asked for administrator authorization, "
+"and the VPN connection may be interrupted."
+msgstr ""
+
+#: applet.js:550
+msgid "Downloading the Cato client package…"
+msgstr ""
+
+#: applet.js:554
+#, javascript-format
+msgid "Download failed: %s"
+msgstr ""
+
+#: applet.js:554 applet.js:572 applet.js:637
 #, javascript-format
 msgid "Exit code: %d"
 msgstr ""
 
-#: applet.js:456
+#: applet.js:565
+msgid "Installing the Cato client package…"
+msgstr ""
+
+#: applet.js:568
+msgid "The Cato client was updated."
+msgstr ""
+
+#: applet.js:572
+#, javascript-format
+msgid "Installation failed: %s"
+msgstr ""
+
+#: applet.js:655
 msgid "Status: "
 msgstr ""
 
-#: applet.js:488
+#: applet.js:687
 msgid "—"
 msgstr ""
 
-#: applet.js:491
+#: applet.js:690
 msgid "Version: "
 msgstr ""
 
-#: applet.js:492
+#: applet.js:691
 msgid "Connection: "
 msgstr ""
 
-#: applet.js:493
+#: applet.js:692
 msgid "Duration: "
 msgstr ""
 
-#: applet.js:494
+#: applet.js:693
 msgid "Received: "
 msgstr ""
 
-#: applet.js:495
+#: applet.js:694
 msgid "Sent: "
 msgstr ""
 
-#: applet.js:496
+#: applet.js:695
 msgid "Interface: "
 msgstr ""
 
-#: applet.js:497
+#: applet.js:696
 msgid "Tunnel IP: "
 msgstr ""
 
-#: applet.js:498
+#: applet.js:697
 msgid "Internal IP: "
 msgstr ""
 
-#: applet.js:499
+#: applet.js:698
 msgid "DNS: "
 msgstr ""

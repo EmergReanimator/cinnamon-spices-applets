@@ -22,6 +22,18 @@
     "description": "Show a desktop notification when the connection status changes"
   },
 
+  "notify-updates": {
+    "type": "switch",
+    "default": true,
+    "description": "Show a desktop notification when a new Cato client version is available",
+    "tooltip": "The update is never installed automatically; use the 'Update' entry in the applet menu."
+  },
+
+  "last-notified-update": {
+    "type": "generic",
+    "default": ""
+  },
+
   "debug-mode": {
     "type": "switch",
     "default": false,

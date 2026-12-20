@@ -21,6 +21,7 @@ const GLib = imports.gi.GLib;
 const Gio = imports.gi.Gio;
 const Gettext = imports.gettext;
 const Main = imports.ui.main;
+const ModalDialog = imports.ui.modalDialog;
 const Clipboard = St.Clipboard.get_default();
 
 // Max number of past cato-sdp invocations kept in memory for the
@@ -30,6 +31,16 @@ const HISTORY_LIMIT = 10;
 const OUTPUT_LIMIT = 4000;
 
 const UUID = "cato-sdp@EmergReanimator";
+
+// "cato-sdp update" reports no reliable success/failure (it can exit 0 while
+// the daemon crashes and restarts), so success is verified by polling the
+// installed version for up to this long.
+const UPDATE_VERIFY_TIMEOUT_SECONDS = 60;
+const UPDATE_VERIFY_STEP_SECONDS = 3;
+
+// Cato's official, versionless download endpoints (they redirect to the
+// current release). Only used as a fallback when "cato-sdp update" fails.
+const PACKAGE_URL_BASE = "https://clientdownload.catonetworks.com/public/clients/cato-client-install.";
 
 Gettext.bindtextdomain(UUID, GLib.get_user_data_dir()  + "/locale");
 
@@ -95,6 +106,11 @@ class CatoSdpApplet extends Applet.TextIconApplet {
 
     this.state = "unknown";
     this.details = {};
+    this.availableVersion = null;
+    this._updating = false;
+    this._removed = false;
+    this._sleepSourceId = 0;
+    this._installing = false;
     this._starting = false;
     this._stopping = false;
     this._abortedConnect = false;
@@ -107,6 +123,8 @@ class CatoSdpApplet extends Applet.TextIconApplet {
     this.settings.bindProperty(BindingDirection.IN, "update-interval", "updateInterval", this._onIntervalChanged.bind(this), null);
     this.settings.bindProperty(BindingDirection.IN, "binary-path", "binaryPath", null, null);
     this.settings.bindProperty(BindingDirection.IN, "show-notifications", "showNotifications", null, null);
+    this.settings.bindProperty(BindingDirection.IN, "notify-updates", "notifyUpdates", null, null);
+    this.settings.bindProperty(BindingDirection.BIDIRECTIONAL, "last-notified-update", "lastNotifiedUpdate", null, null);
     this.settings.bindProperty(BindingDirection.IN, "debug-mode", "debugMode", this._onDebugModeChanged.bind(this), null);
 
     // Popup menu (left-click)
@@ -149,6 +167,10 @@ class CatoSdpApplet extends Applet.TextIconApplet {
     this.statDnsItem = new PopupMenu.PopupMenuItem("", { reactive: false });
     this.statsItem.menu.addMenuItem(this.statDnsItem);
 
+    this.updateItem = new PopupMenu.PopupIconMenuItem("", "software-update-available-symbolic", St.IconType.SYMBOLIC);
+    this.updateItem.connect("activate", () => this._updateClient());
+    this.menu.addMenuItem(this.updateItem);
+
     this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
     this.connectItem = new PopupMenu.PopupIconMenuItem(_("Connect"), "network-vpn-symbolic", St.IconType.SYMBOLIC);
@@ -167,6 +189,7 @@ class CatoSdpApplet extends Applet.TextIconApplet {
     this.menu.addMenuItem(this.debugItem);
 
     this._updateView();
+    this.updateItem.actor.visible = false;
     this._updateDebugMenuVisibility();
     this._log("Applet starting. binary-path=\"" + this.binaryPath + "\" PATH=\"" + GLib.getenv("PATH") + "\"");
     this._checkStatus();
@@ -179,6 +202,11 @@ class CatoSdpApplet extends Applet.TextIconApplet {
 
   on_applet_removed_from_panel() {
     this._stopPolling();
+    this._removed = true;
+    if (this._sleepSourceId) {
+      GLib.source_remove(this._sleepSourceId);
+      this._sleepSourceId = 0;
+    }
     if (this._pendingSubprocess) {
       try {
         this._pendingSubprocess.force_exit();
@@ -275,20 +303,30 @@ class CatoSdpApplet extends Applet.TextIconApplet {
    * is enabled.
    */
   _run(args) {
-    let argv = [this.binaryPath].concat(args);
+    return this._spawn([this.binaryPath].concat(args), true);
+  }
+
+  /**
+   * _spawn:
+   * @argv (array): full command line (no shell).
+   * @track (boolean): remember the process so it is killed when the applet
+   * is removed. Not used for package installers, which must not be
+   * interrupted half-way.
+   */
+  _spawn(argv, track) {
     return new Promise((resolve) => {
       let subprocess;
       try {
         subprocess = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
       } catch (e) {
         // Most common cause: the binary isn't in PATH, or binary-path is wrong.
-        let result = { stdout: "", stderr: "Failed to launch \"" + this.binaryPath + "\": " + e, exitCode: -1 };
+        let result = { stdout: "", stderr: "Failed to launch \"" + argv[0] + "\": " + e, exitCode: -1 };
         global.logError("[" + UUID + "] " + result.stderr);
         this._recordHistory(argv, result);
         resolve(result);
         return;
       }
-      this._pendingSubprocess = subprocess;
+      if (track) this._pendingSubprocess = subprocess;
       this._log("Running: " + argv.join(" "));
       subprocess.communicate_utf8_async(null, null, (proc, res) => {
         let stdout = "", stderr = "", exitCode = -1;
@@ -300,7 +338,7 @@ class CatoSdpApplet extends Applet.TextIconApplet {
         } catch (e) {
           stderr = "" + e;
         }
-        if (this._pendingSubprocess === subprocess) this._pendingSubprocess = null;
+        if (track && this._pendingSubprocess === subprocess) this._pendingSubprocess = null;
         let result = { stdout, stderr, exitCode };
         this._recordHistory(argv, result);
         this._log("Result of \"" + argv.join(" ") + "\": exitCode=" + exitCode +
@@ -385,6 +423,167 @@ class CatoSdpApplet extends Applet.TextIconApplet {
     let newState = this._parseStatus(result);
     this.details = this._parseDetails(result.stdout + "\n" + result.stderr);
     this._setState(newState);
+    this._checkUpdateAvailable(result.stdout + "\n" + result.stderr);
+  }
+
+  /**
+   * _checkUpdateAvailable:
+   * The client prefixes its output with "New client version is available
+   * [X], please run 'cato-sdp update'" when a newer release exists. Shows it
+   * in the menu, and notifies once per newly-seen version.
+   */
+  _checkUpdateAvailable(text) {
+    let m = text.match(/new client version is available\s*\[([^\]]+)\]/i);
+    // Keep the last known value if the client gave no usable output (e.g.
+    // its daemon is down), so the menu entry doesn't flicker.
+    if (m || this.state !== "unknown") this.availableVersion = m ? m[1].trim() : null;
+
+    this.updateItem.actor.visible = !!this.availableVersion;
+    this.updateItem.setSensitive(!this._updating);
+    if (!this.availableVersion) return;
+    this.updateItem.label.set_text(_("Update to version %s").format(this.availableVersion));
+
+    if (this.notifyUpdates && this.availableVersion !== this.lastNotifiedUpdate) {
+      this.lastNotifiedUpdate = this.availableVersion;
+      Main.notify(_("Cato SDP"), _("A new Cato client version is available: %s. Use the applet menu to install it.").format(this.availableVersion));
+    }
+  }
+
+  /**
+   * _updateClient:
+   * Runs "cato-sdp update". If that fails, tells the user and offers (after
+   * explicit confirmation) to download and install the package instead.
+   */
+  async _updateClient() {
+    if (this._updating) return;
+    this._updating = true;
+    this.updateItem.setSensitive(false);
+    Main.notify(_("Cato SDP"), _("Updating the Cato client\u2026"));
+
+    let before = await this._installedVersion();
+    let result = await this._run(["update"]);
+    let output = (result.stdout + "\n" + result.stderr).trim();
+
+    // Wait for the client (whose daemon restarts during an update) to come
+    // back, and compare versions.
+    let after = null;
+    for (let waited = 0; waited < UPDATE_VERIFY_TIMEOUT_SECONDS; waited += UPDATE_VERIFY_STEP_SECONDS) {
+      await this._sleep(UPDATE_VERIFY_STEP_SECONDS);
+      if (this._removed) return;
+      after = await this._installedVersion();
+      if (after && after !== before) break;
+    }
+    if (this._removed) return;
+
+    if (after && before && after !== before) {
+      Main.notify(_("Cato SDP"), _("The Cato client was updated to version %s.").format(after));
+      this.availableVersion = null;
+      this._updating = false;
+      await this._checkStatus();
+      return;
+    }
+
+    global.logError("[" + UUID + "] cato-sdp update did not change the installed version (before=" + before + ", after=" + after + "): " + output);
+    Main.notifyError(_("Cato SDP"), _("The Cato client update failed: the installed version is still %s.").format(after || before || _("Unknown")));
+    this._offerPackageInstall();
+  }
+
+  /** Returns the installed client version reported by "cato-sdp version", or null. */
+  async _installedVersion() {
+    let result = await this._run(["version"]);
+    let m = (result.stdout + "\n" + result.stderr).match(/Cato Client:\s*(\S+)/i);
+    return m ? m[1] : null;
+  }
+
+  _sleep(seconds) {
+    return new Promise((resolve) => {
+      this._sleepSourceId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, seconds, () => {
+        this._sleepSourceId = 0;
+        resolve();
+        return GLib.SOURCE_REMOVE;
+      });
+    });
+  }
+
+  _offerPackageInstall() {
+    let ext = this._packageType();
+    if (!ext) {
+      Main.notifyError(_("Cato SDP"), _("No supported package manager was found; please update the Cato client manually."));
+      this._updating = false;
+      this._updateUpdateItemState();
+      return;
+    }
+    let url = PACKAGE_URL_BASE + ext;
+    let message = _("\"cato-sdp update\" failed.\n\nDo you want to download the Cato client package (.%s) from\n%s\nand install it instead? You will be asked for administrator authorization, and the VPN connection may be interrupted.").format(ext, url);
+    let confirmed = false;
+    let dialog = new ModalDialog.ConfirmDialog(message, () => {
+      confirmed = true;
+      this._downloadAndInstall(url, ext);
+    });
+    // Declining (or dismissing) the dialog leaves everything as it was.
+    dialog.connect("destroy", () => {
+      if (!confirmed) {
+        this._updating = false;
+        this._updateUpdateItemState();
+      }
+    });
+    dialog.open();
+  }
+
+  _updateUpdateItemState() {
+    this.updateItem.setSensitive(!this._updating);
+  }
+
+  /** Returns "deb" or "rpm" depending on the distribution, or null. */
+  _packageType() {
+    if (GLib.find_program_in_path("dpkg")) return "deb";
+    if (GLib.find_program_in_path("rpm")) return "rpm";
+    return null;
+  }
+
+  async _downloadAndInstall(url, ext) {
+    this._installing = true;
+    let dir = GLib.build_filenamev([GLib.get_user_cache_dir(), UUID]);
+    GLib.mkdir_with_parents(dir, 0o700);
+    let file = GLib.build_filenamev([dir, "cato-client-install." + ext]);
+
+    Main.notify(_("Cato SDP"), _("Downloading the Cato client package\u2026"));
+    let dl = await this._spawn(["curl", "--fail", "--location", "--silent", "--show-error", "--proto", "=https", "--output", file, url], false);
+    if (dl.exitCode !== 0) {
+      let detail = (dl.stderr || dl.stdout || "").trim().split("\n")[0].slice(0, 200);
+      Main.notifyError(_("Cato SDP"), _("Download failed: %s").format(detail || _("Exit code: %d").format(dl.exitCode)));
+      this._finishInstall(file);
+      return;
+    }
+
+    let installer;
+    if (ext === "deb") {
+      installer = GLib.find_program_in_path("apt-get") ? ["apt-get", "install", "-y", file] : ["dpkg", "-i", file];
+    } else {
+      installer = GLib.find_program_in_path("dnf") ? ["dnf", "install", "-y", file] : ["rpm", "-U", file];
+    }
+    Main.notify(_("Cato SDP"), _("Installing the Cato client package\u2026"));
+    let inst = await this._spawn(["pkexec"].concat(installer), false);
+    if (inst.exitCode === 0) {
+      Main.notify(_("Cato SDP"), _("The Cato client was updated."));
+    } else {
+      let detail = (inst.stderr || inst.stdout || "").trim().split("\n").pop().slice(0, 200);
+      global.logError("[" + UUID + "] package install failed (exit " + inst.exitCode + "): " + (inst.stderr || inst.stdout));
+      Main.notifyError(_("Cato SDP"), _("Installation failed: %s").format(detail || _("Exit code: %d").format(inst.exitCode)));
+    }
+    this._finishInstall(file);
+  }
+
+  _finishInstall(file) {
+    try {
+      Gio.File.new_for_path(file).delete(null);
+    } catch (e) {
+      // Nothing was downloaded, or it is already gone.
+    }
+    this._installing = false;
+    this._updating = false;
+    this._updateUpdateItemState();
+    this._checkStatus();
   }
 
   async _connect() {

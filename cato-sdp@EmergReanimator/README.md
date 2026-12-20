@@ -15,7 +15,7 @@ Linux Client package:
   * `cato-sdp status` &mdash; Poll the current connection status
 
 The panel icon changes color according to the current state (Disconnected:
-grey, Connecting: green center with a white outline, Connected: all green).
+grey, Connecting: green center with a white outline, Connected: green shield with a check mark).
 A tunnel that came up without completing authentication (client state
 `STATE_CONNECTED_UNAUTH`) is shown the same as Disconnected, with "Not
 authenticated" in the tooltip/status; clicking **Connect** from this state
@@ -34,6 +34,17 @@ the client version, connection name, session duration, received/sent bytes,
 and network
 settings (interface, tunnel IP, internal IP, DNS).
 
+When the client reports that a newer version is available, the popup menu
+shows an **Update to version X** entry and a desktop notification is shown once
+per new version. Clicking the entry runs `cato-sdp update`; because that command does
+not reliably report failure, the applet checks the installed version before
+and after (waiting up to a minute). If the version did not change, the
+applet shows an error and asks for confirmation before falling back to
+downloading the official Cato package (`.deb` or `.rpm`, from
+`clientdownload.catonetworks.com`, using `curl`) and installing it with
+administrator authorization (`pkexec`). Nothing is downloaded or installed
+without your confirmation.
+
 ## Requirements
 
   * The Cato Linux Client must already be installed, and the `cato-sdp`
@@ -51,6 +62,8 @@ settings (interface, tunnel IP, internal IP, DNS).
     not in your `PATH`.
   * **Show desktop notifications** &mdash; notify when the connection status
     changes.
+  * **Show a notification when a new client version is available** &mdash;
+    one-time notification per new version.
   * **Debug mode** &mdash; logs every `cato-sdp` invocation (command, exit
     code, stdout/stderr) to Cinnamon's log, and reveals a **Copy Debug Info**
     entry in the popup menu to copy recent command history (and your

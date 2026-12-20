@@ -1,3 +1,8 @@
+### v1.5.0
+  * The "Connected" panel icon is now a solid green shield with a white circle and a green check mark inside; the applet icon is now the Cato illustration (`icon.svg`/`icon.png`).
+  * Added notification of client update availability: when `cato-sdp status` reports "New client version is available [X]", the popup menu shows an "Update to version X" entry and a desktop notification is shown once per new version (can be turned off with the new "Show a desktop notification when a new Cato client version is available" setting).
+  * Clicking the "Update to version X" menu entry runs `cato-sdp update`. Since that command can report success while failing (the client daemon may crash and restart), success is verified by comparing the installed version (`cato-sdp version`) before and after, waiting up to a minute for the daemon to return. If the version did not change, an error notification is shown and a confirmation dialog offers to download the official Cato package (`.deb` or `.rpm`, depending on the distribution) with `curl` and install it with `pkexec` (`apt-get`/`dpkg` or `dnf`/`rpm`). Nothing is downloaded or installed without confirmation.
+
 ### v1.4.1
   * "Disconnect" is now enabled while connecting (whether the connect attempt was started from this menu or externally via the CLI), so a stuck/slow `STATE_CONNECTING` can be aborted with `cato-sdp stop` instead of being stuck until it times out on its own.
 

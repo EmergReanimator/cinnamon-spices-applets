@@ -67,7 +67,7 @@ report or feature request before changing behavior.
   IP, DNS. Missing values render as an em-dash `—` placeholder.
 - Panel icons are hand-authored SVGs (no rasterizer is assumed available):
   grey = disconnected, white outline + green fill = connecting, solid green
-  = connected. Don't regenerate these without a specific request.
+  = connected (green shield with a white circle and green check mark). Don't regenerate these without a specific request.
 - `hideLabel()` / `showLabel()` are standard `Applet.TextIconApplet` base
   class methods (also used by other unrelated stock/community applets) —
   no need to reimplement or search for this in VPN-Sentinel's source.
