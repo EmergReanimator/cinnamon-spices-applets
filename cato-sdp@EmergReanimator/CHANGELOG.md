@@ -1,3 +1,6 @@
+### v1.5.1
+  * Fixed the popup menu offering neither "Connect" nor "Disconnect" after a `cato-sdp start` got stuck (e.g. waiting for the browser SSO login, or interrupted by a client update). "Disconnect" is now enabled while a start is pending and also terminates that pending `start` process, so the menu can no longer get stuck until the applet is reloaded.
+
 ### v1.5.0
   * The "Connected" panel icon is now a solid green shield with a white circle and a green check mark inside; the applet icon is now the Cato illustration (`icon.svg`/`icon.png`).
   * Added notification of client update availability: when `cato-sdp status` reports "New client version is available [X]", the popup menu shows an "Update to version X" entry and a desktop notification is shown once per new version (can be turned off with the new "Show a desktop notification when a new Cato client version is available" setting).

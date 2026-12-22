@@ -112,6 +112,7 @@ class CatoSdpApplet extends Applet.TextIconApplet {
     this._sleepSourceId = 0;
     this._installing = false;
     this._starting = false;
+    this._startProcess = null;
     this._stopping = false;
     this._abortedConnect = false;
     this._pollSourceId = 0;
@@ -300,10 +301,11 @@ class CatoSdpApplet extends Applet.TextIconApplet {
    *
    * Returns a Promise resolving to {stdout, stderr, exitCode}. Every
    * invocation is recorded in @this._history, and logged when debug mode
-   * is enabled.
+   * is enabled. @onSpawn (optional) is called with the Gio.Subprocess once it
+   * has been launched.
    */
-  _run(args) {
-    return this._spawn([this.binaryPath].concat(args), true);
+  _run(args, onSpawn) {
+    return this._spawn([this.binaryPath].concat(args), true, onSpawn);
   }
 
   /**
@@ -312,8 +314,9 @@ class CatoSdpApplet extends Applet.TextIconApplet {
    * @track (boolean): remember the process so it is killed when the applet
    * is removed. Not used for package installers, which must not be
    * interrupted half-way.
+   * @onSpawn (function): optional, called with the launched Gio.Subprocess.
    */
-  _spawn(argv, track) {
+  _spawn(argv, track, onSpawn) {
     return new Promise((resolve) => {
       let subprocess;
       try {
@@ -327,6 +330,7 @@ class CatoSdpApplet extends Applet.TextIconApplet {
         return;
       }
       if (track) this._pendingSubprocess = subprocess;
+      if (onSpawn) onSpawn(subprocess);
       this._log("Running: " + argv.join(" "));
       subprocess.communicate_utf8_async(null, null, (proc, res) => {
         let stdout = "", stderr = "", exitCode = -1;
@@ -598,7 +602,8 @@ class CatoSdpApplet extends Applet.TextIconApplet {
     if (needsTeardown) {
       await this._run(["stop"]);
     }
-    let result = await this._run(["start"]);
+    let result = await this._run(["start"], (proc) => { this._startProcess = proc; });
+    this._startProcess = null;
     if (result.exitCode !== 0 && !this._abortedConnect) {
       this._notifyCommandFailure("start", result);
     }
@@ -614,6 +619,15 @@ class CatoSdpApplet extends Applet.TextIconApplet {
       // suppress the "start failed" notification that would otherwise fire
       // once that command resolves because we killed it ourselves.
       this._abortedConnect = true;
+      // "start" blocks until the browser SSO login completes (and can hang
+      // if the client restarted meanwhile), so "stop" alone may not end it.
+      if (this._startProcess) {
+        try {
+          this._startProcess.force_exit();
+        } catch (e) {
+          // Already gone, ignore.
+        }
+      }
     }
     this._updateView();
     let result = await this._run(["stop"]);
@@ -666,7 +680,10 @@ class CatoSdpApplet extends Applet.TextIconApplet {
     // externally via the CLI) can be aborted with "cato-sdp stop" — even
     // while our own "start" invocation above is still in flight, since it
     // runs as a separate process.
-    this.disconnectItem.setSensitive((connected || unauthenticated || connecting) && !this._stopping);
+    // A pending "start" (e.g. waiting for the SSO login) also keeps
+    // "Disconnect" enabled: it disables "Connect", so otherwise neither
+    // entry would be available while the status reads "disconnected".
+    this.disconnectItem.setSensitive((connected || unauthenticated || connecting || this._starting) && !this._stopping);
 
     this._updateTooltip();
     this._updateStatistics();
